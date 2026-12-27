@@ -1,0 +1,162 @@
+name: Issue 85 cloud preflight
+
+on:
+  push:
+    branches: [preflight/85-tags]
+
+permissions:
+  contents: read
+
+env:
+  PATCH_SHA: 5bedc7fa3db05ee9fb1fafecbe60899cd8f9bb66
+  BASE_SHA: d4695b5ee36dcc2bcc3b8763c002ef2156e827ec
+
+jobs:
+  format-check:
+    runs-on: ubuntu-latest
+    name: Check Terraform formatting
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ env.PATCH_SHA }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify contribution and base
+        run: |
+          test "$(git rev-parse HEAD)" = "$PATCH_SHA"
+          test "$(git rev-parse HEAD^)" = "$BASE_SHA"
+          git log -2 --format='%H %s'
+
+      - name: Terraform format check
+        uses: dflook/terraform-fmt-check@ff37545fa0e818467e88bc8456cc8a7b202b1b60
+        with:
+          path: .
+
+  validate:
+    runs-on: ubuntu-latest
+    name: Validate Terraform configuration
+    strategy:
+      matrix:
+        path:
+          - "."
+          - "examples/org-aws-profile"
+          - "examples/org-aws-role"
+          - "examples/single-account"
+          - "examples/single-account-aws-profile"
+          - "examples/single-account-aws-role"
+          - "modules/asset-inventory"
+          - "modules/aws-profile"
+          - "modules/aws-role"
+          - "modules/agentless-scanning-environments"
+          - "modules/agentless-scanning-roles"
+          - "modules/realtime-visibility"
+          - "modules/sensor-management"
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ env.PATCH_SHA }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify contribution and base
+        run: |
+          test "$(git rev-parse HEAD)" = "$PATCH_SHA"
+          test "$(git rev-parse HEAD^)" = "$BASE_SHA"
+          git log -2 --format='%H %s'
+
+      - name: Terraform validate
+        uses: dflook/terraform-validate@ff93d08a956c97fbc5f5e8c5778705baf7ae3108
+        with:
+          path: ${{ matrix.path }}
+
+  docs:
+    runs-on: ubuntu-latest
+    name: Check terraform documentation
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ env.PATCH_SHA }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify contribution and base
+        run: |
+          test "$(git rev-parse HEAD)" = "$PATCH_SHA"
+          test "$(git rev-parse HEAD^)" = "$BASE_SHA"
+          git log -2 --format='%H %s'
+      - uses: terraform-docs/gh-actions@6de6da0cefcc6b4b7a5cbea4d79d97060733093c # v1.4.1
+        with:
+          working-dir: .
+          config-file: .terraform-docs.yml
+          fail-on-diff: true
+          recursive: true
+
+  tflint:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ env.PATCH_SHA }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify contribution and base
+        run: |
+          test "$(git rev-parse HEAD)" = "$PATCH_SHA"
+          test "$(git rev-parse HEAD^)" = "$BASE_SHA"
+          git log -2 --format='%H %s'
+
+      - name: Cache plugin dir
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.tflint.d/plugins
+          key: tflint-${{ hashFiles('.tflint.hcl') }}
+
+      - name: Setup TFLint
+        uses: terraform-linters/setup-tflint@4cb9feea73331a35b422df102992a03a44a3bb33 # v6.2.1
+
+      - name: Init TFLint
+        run: tflint --init
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Run TFLint
+        run: tflint --recursive --config "$(pwd)/.tflint.hcl" -f compact
+
+  tag-regression:
+    runs-on: ubuntu-latest
+    name: Sensor management tag regression
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ env.PATCH_SHA }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify contribution and base
+        run: |
+          test "$(git rev-parse HEAD)" = "$PATCH_SHA"
+          test "$(git rev-parse HEAD^)" = "$BASE_SHA"
+          git log -2 --format='%H %s'
+
+      - uses: hashicorp/setup-terraform@eab1d37cffc3940f9f65f9fe6e4cdd22569f6b94
+        with:
+          terraform_version: 1.15.8
+          terraform_wrapper: false
+
+      - name: Run mocked AWS plan
+        working-directory: modules/sensor-management
+        run: |
+          terraform version
+          terraform init -backend=false -no-color
+          terraform test -no-color
